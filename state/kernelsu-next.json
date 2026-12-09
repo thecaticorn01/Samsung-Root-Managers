@@ -12,7 +12,7 @@
   "cert_size_hex": "0x35f",
   "cert_hash": "ac107c8f63dbce8875ee1a62012c3d8f8d99a09fbf6ca2207f159f55e47618b5",
   "release_updated_utc": "2026-12-06 14:05 UTC",
-  "last_run_utc": "2026-12-08 15:50 UTC",
+  "last_run_utc": "2026-12-09 18:19 UTC",
   "assets": [
     "KernelSU-Next-Samsung_33760-b810f4c6.apk",
     "SHA256SUMS",
