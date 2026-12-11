@@ -1,8 +1,9 @@
 # Samsung Root Managers
 
-Continuously-rebuilt **KernelSU Next** and **BakaSU** manager apps patched to run
-on the **Samsung Galaxy S26 Ultra** (SM-S948U1 · One UI 9.5 · Android 17 ·
-Knox 3.15 · kernel `6.12.69-android16-6`, 4K pages), via LKM late-load.
+Continuously-rebuilt **KernelSU Next**, **BakaSU**, and **FinaSU** manager apps
+patched to run on the **Samsung Galaxy S26 Ultra** (SM-S948U1 · One UI 9.5 ·
+Android 17 · Knox 3.15 · kernel `6.12.69-android16-6`, 4K pages), via LKM
+late-load.
 
 Each backend is tracked against its upstream and rebuilt automatically whenever
 upstream changes, then published to its own rolling GitHub release.
@@ -13,6 +14,7 @@ upstream changes, then published to its own rolling GitHub release.
 | --- | --- | --- |
 | KernelSU Next (Samsung) | [`kernelsu-next-samsung`](../../releases/tag/kernelsu-next-samsung) | [KernelSU-Next/KernelSU-Next@dev](https://github.com/KernelSU-Next/KernelSU-Next/tree/dev) |
 | BakaSU (Samsung) | [`bakasu-samsung`](../../releases/tag/bakasu-samsung) | [Baka-SU/BakaSU@main](https://github.com/Baka-SU/BakaSU/tree/main) |
+| FinaSU (Samsung) | [`finasu-samsung`](../../releases/tag/finasu-samsung) | [LyraVoid/FinaSU@master](https://github.com/LyraVoid/FinaSU/tree/master) |
 
 Each release always holds the **current** build's outputs:
 
@@ -27,11 +29,11 @@ Logs and build-mapping files are **not** attached.
 ## Automatic backend updates
 
 The [**Samsung backend refresh**](../../actions/workflows/samsung-refresh.yml)
-workflow runs daily (04:36 UTC). It checks the upstream KernelSU-Next and BakaSU
-commits and, when a source changes:
+workflow runs daily (04:36 UTC). It checks the upstream KernelSU-Next, BakaSU,
+and FinaSU commits and, when a source changes:
 
 1. mirrors that upstream commit into the `upstream-kernelsu-next` /
-   `upstream-bakasu` branch,
+   `upstream-bakasu` / `upstream-finasu` branch,
 2. re-applies the Galaxy S26 Ultra patch set from `patches/`,
 3. rebuilds that backend's manager + `ksud` + `.ko` the same way its own CI does,
    signing with that backend's **own** certificate,
@@ -48,13 +50,13 @@ resets that timer, so a burst of commits produces a single rebuild.
 
 Full design and maintenance notes: [`tools/backend-refresh/README.md`](tools/backend-refresh/README.md).
 
-## Why two certificates
+## Why distinct certificates
 
-The two managers are signed with **different** keys on purpose. Signing both with
-the same certificate makes BakaSU's *Dynamic Manager* registration collide — a
-certificate that already matches a built-in manager key can never occupy the
-dynamic slot — so the two managers can't both be registered at once. Distinct
-certs fix that.
+Each manager is signed with its **own** key on purpose. Signing two with the same
+certificate makes BakaSU's *Dynamic Manager* registration collide — a certificate
+that already matches a built-in manager key can never occupy the dynamic slot — so
+those managers can't both be registered at once. Giving every backend a distinct
+cert fixes that and lets all three be installed and registered side by side.
 
 ## Install (Galaxy S26 Ultra)
 
@@ -66,7 +68,7 @@ certs fix that.
    then **fully reboot and re-load** before relying on it. A manager update alone
    does not replace the loaded kernel module.
 
-Both managers can be installed side by side.
+All three managers can be installed side by side.
 
 ## Repository layout
 
@@ -80,6 +82,7 @@ tools/backend-refresh/   detection, source-prep, release scripts + docs
   upstream-watch.yml         5-minute poller with 10-minute debounce
   build-kernelsu-next.yml    reusable build for KernelSU Next
   build-bakasu.yml           reusable build for BakaSU
+  build-finasu.yml           reusable build for FinaSU
 ```
 
 ## Disclaimer
