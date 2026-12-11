@@ -71,6 +71,12 @@ def md(s: Path) -> str:
         "then **fully reboot and re-load** before relying on it — a manager "
         "update alone does not replace the loaded kernel module."
     )
+    lines.append(
+        "3. *(Optional)* For SusFS, install `susfs-guard-autoload.zip` (attached "
+        "to this release) from the manager's **Install from storage**, enable it, "
+        "and fully reboot. The same fork-agnostic module works under all three "
+        "managers."
+    )
     lines.append("")
     lines.append("### Notes")
     lines.append("")
@@ -78,6 +84,13 @@ def md(s: Path) -> str:
         "- Each manager in this repository is signed with its **own** distinct "
         "certificate on purpose, so several can be registered as dynamic managers "
         "at once without a signature collision."
+    )
+    lines.append(
+        "- `susfs-guard-autoload.zip` loads the fork-agnostic SusFS guard LKM for "
+        "your KMI; its enable/disable toggle controls auto-loading each root "
+        "session. On a locked Samsung bootloader, mount/stat hiding and "
+        "symbol/cmdline spoofing work, while SUS-path visibility and priority-UID "
+        "filtering stay blocked by RKP."
     )
     lines.append(
         "- These are automated builds. They are **not** hardware-validated by CI; "

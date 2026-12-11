@@ -115,6 +115,25 @@ Drop `patches/<id>-samsung.patch` and `keystores/<id>.jks`, add an entry to
 workflow (copy the nearest existing one), and wire a `build-<id>` + `release-<id>`
 pair into `samsung-refresh.yml`.
 
+## SusFS guard module (shared)
+
+SusFS works on **all** backends through one fork-agnostic guard LKM
+(`susfs_guard_lkm.ko`), not each fork's built-in SusFS (which needs a susfs4ksu
+kernel patch that a locked bootloader can't take). `build-susfs-guard.yml` builds
+the guard per KMI from the KernelSU-Next SusFS source — pinned via
+`SUSFS_SOURCE_SHA`, with this repo's Samsung patch applied (it adapts the guard's
+symbol resolver) — and `package_susfs_module.sh` wraps it, plus the
+`modules/susfs-guard-autoload/` template, into `susfs-guard-autoload.zip`.
+
+The orchestrator builds the guard once whenever anything rebuilds (or on a
+`susfs_only` dispatch), and the `attach-susfs` job uploads the same zip to all
+three releases *after* they publish (`publish_release.sh` wipes assets first, so
+the guard must go last). A guard-build failure never blocks a manager release.
+
+To bump the guard, change `SUSFS_SOURCE_SHA` in `build-susfs-guard.yml` and run
+the workflow with `susfs_only=true` (rebuilds + re-attaches the guard without
+rebuilding the managers).
+
 ## Caveats
 
 - These are **automated builds, not hardware-validated by CI.** The on-device
@@ -122,4 +141,5 @@ pair into `samsung-refresh.yml`.
 - Re-applying a patch onto moving upstream is inherently fragile; a conflicting
   week fails loudly and waits for a human, by design.
 - A manual run is available from **Actions → Samsung backend refresh → Run
-  workflow**, with a `force` input (`all`, `kernelsu-next`, or `bakasu`).
+  workflow**, with a `force` input (`all`, `kernelsu-next`, `bakasu`, or
+  `finasu`) and a `susfs_only` input for guard-only updates.

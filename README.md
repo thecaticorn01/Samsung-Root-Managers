@@ -22,6 +22,8 @@ Each release always holds the **current** build's outputs:
 - the `ksud` **daemon** binaries (one per target triple),
 - the **`.ko`** kernel modules for every supported KMI (the S26 Ultra uses
   `android16-6.12_kernelsu.ko`),
+- **`susfs-guard-autoload.zip`** — the shared, fork-agnostic SusFS module (see
+  [SusFS](#susfs-all-three-managers)),
 - a `SHA256SUMS`.
 
 Logs and build-mapping files are **not** attached.
@@ -70,19 +72,49 @@ cert fixes that and lets all three be installed and registered side by side.
 
 All three managers can be installed side by side.
 
+## SusFS (all three managers)
+
+SusFS is available on **all three** backends — not just KernelSU Next — through a
+single **fork-agnostic guard LKM**. It reconstructs kernel symbols at runtime and
+resolves whichever KernelSU fork is loaded, so one module works under KernelSU
+Next, BakaSU and FinaSU. (BakaSU's and FinaSU's *built-in* SusFS pages rely on a
+susfs4ksu kernel patch that can't be applied on a locked bootloader; the guard
+LKM sidesteps that by needing no kernel patch.)
+
+Each release carries **`susfs-guard-autoload.zip`**. Install it from the
+manager's *Install from storage*, enable it, and fully reboot. The module's
+enable/disable toggle is the on/off switch — enabled, it auto-loads the SusFS
+guard matching your KMI each root session. You can also load it by hand:
+
+```
+su -c 'sh /data/adb/modules/susfs_guard_autoload/load-susfs.sh'
+```
+
+**On a locked Samsung bootloader**, the RKP-safe features work (mount/stat
+hiding, symbol/cmdline spoofing); **SUS-path visibility and priority-UID
+filtering stay blocked by RKP** — the same ceiling KernelSU Next hits here. This
+is parity with KernelSU Next's SusFS-on-Samsung behaviour, not a defeat of RKP.
+
+The guard is built once (shared) from the KernelSU-Next SusFS source, pinned to a
+known-good commit, and attached to every release by the refresh workflow.
+
 ## Repository layout
 
 ```
 patches/                 Samsung (S26 Ultra) patch set per backend
 keystores/               one signing keystore per backend (distinct certs)
 state/                   last-built provenance per backend (drives release notes)
+modules/
+  susfs-guard-autoload/  fork-agnostic SusFS autoload KernelSU module template
 tools/backend-refresh/   detection, source-prep, release scripts + docs
+  package_susfs_module.sh  packages the SusFS guard module zip
 .github/workflows/
   samsung-refresh.yml        daily orchestrator (detect / mirror / release)
   upstream-watch.yml         5-minute poller with 10-minute debounce
   build-kernelsu-next.yml    reusable build for KernelSU Next
   build-bakasu.yml           reusable build for BakaSU
   build-finasu.yml           reusable build for FinaSU
+  build-susfs-guard.yml      shared SusFS guard LKM + module (all backends)
 ```
 
 ## Disclaimer

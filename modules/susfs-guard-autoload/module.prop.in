@@ -1,0 +1,6 @@
+id=susfs_guard_autoload
+name=SusFS Guard Autoload (Samsung)
+version=__VERSION__
+versionCode=__VERSIONCODE__
+author=thecaticorn01/samsung-root-managers
+description=Auto-loads the fork-agnostic SusFS guard LKM matching the running KMI. Works under KernelSU Next, BakaSU and FinaSU. Enable to load SusFS each root session, disable to skip. On a locked Samsung bootloader, SUS-path visibility and priority-UID filtering stay blocked by RKP; mount/stat hiding and symbol/cmdline spoofing work.

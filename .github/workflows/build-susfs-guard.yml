@@ -1,0 +1,117 @@
+name: Build SusFS guard module (shared)
+
+# Builds the fork-agnostic SusFS guard LKM (susfs_guard_lkm.ko) for every KMI
+# once, and packages the "SusFS Guard Autoload" KernelSU module. The same module
+# is attached to all three backend releases: the guard resolves whichever
+# KernelSU fork is loaded at runtime, so one build serves KernelSU Next, BakaSU
+# and FinaSU.
+#
+# Source is KernelSU-Next (where the guard LKM is maintained), pinned to a known-
+# good commit and built with this repo's Samsung patch (which adapts the guard's
+# symbol resolver for locked Samsung kernels). Bump SUSFS_SOURCE_SHA to update.
+
+on:
+  workflow_call:
+    inputs:
+      source_sha:
+        description: 'KernelSU-Next commit to build the guard from (blank = pinned default)'
+        required: false
+        type: string
+        default: ''
+    outputs:
+      source_short: { value: "${{ jobs.meta.outputs.source_short }}" }
+      version:      { value: "${{ jobs.meta.outputs.version }}" }
+  workflow_dispatch:
+    inputs:
+      source_sha:
+        description: 'KernelSU-Next commit to build the guard from (blank = pinned default)'
+        required: false
+        type: string
+        default: ''
+
+env:
+  SUSFS_SOURCE_REPO: KernelSU-Next/KernelSU-Next
+  SUSFS_PATCH: patches/kernelsu-next-samsung.patch
+  # Pinned known-good guard source. Bump deliberately; the guard is a stable,
+  # manager-independent component and should not track dev HEAD blindly.
+  SUSFS_SOURCE_SHA: 24333d04015b1ff00cfca94da4d2273d35cb6490
+
+jobs:
+  meta:
+    runs-on: ubuntu-latest
+    outputs:
+      sha:          ${{ steps.r.outputs.sha }}
+      source_short: ${{ steps.r.outputs.short }}
+      version:      ${{ steps.r.outputs.version }}
+      versioncode:  ${{ steps.r.outputs.versioncode }}
+    steps:
+      - name: Resolve guard source + version
+        id: r
+        run: |
+          SHA="${{ inputs.source_sha }}"
+          [ -n "$SHA" ] || SHA="$SUSFS_SOURCE_SHA"
+          SHORT="${SHA:0:8}"
+          DATE="$(date -u +%Y%m%d)"
+          {
+            echo "sha=$SHA"
+            echo "short=$SHORT"
+            echo "version=v${SHORT} (${DATE})"
+            echo "versioncode=${DATE}"
+          } >> "$GITHUB_OUTPUT"
+          echo "SusFS guard source: $SUSFS_SOURCE_REPO @ $SHA"
+
+  guard:
+    needs: meta
+    strategy:
+      fail-fast: false
+      matrix:
+        kmi: [android12-5.10, android13-5.10, android13-5.15, android14-5.15, android14-6.1, android15-6.6, android16-6.12, android17-6.18]
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/ylarod/ddk-min:${{ matrix.kmi }}-20260828
+      options: --privileged
+    steps:
+      - uses: actions/checkout@v7
+      - name: Materialize guard source
+        run: |
+          tools/backend-refresh/prepare_source.sh \
+            --repo "$SUSFS_SOURCE_REPO" --sha "${{ needs.meta.outputs.sha }}" \
+            --patch "$SUSFS_PATCH" --skip-signing --out src
+      - name: Build susfs_guard_lkm.ko
+        run: |
+          set -e
+          [ -n "$KDIR" ] && [ -f "$KDIR/Makefile" ] || { echo "::error::KDIR not prepared"; exit 1; }
+          cd src/kernel/susfs
+          make -k -C "$KDIR" M="$PWD" ARCH=arm64 CC=clang LLVM=1 LLVM_IAS=1 modules -j"$(nproc)"
+          [ -f susfs_guard_lkm.ko ] || { echo "::error::susfs_guard_lkm.ko missing"; exit 1; }
+          OUT=/github/workspace/out; mkdir -p "$OUT"
+          cp susfs_guard_lkm.ko "$OUT/${{ matrix.kmi }}_susfs_guard_lkm.ko"
+          llvm-strip -d "$OUT/${{ matrix.kmi }}_susfs_guard_lkm.ko"
+      - name: Upload guard ko
+        uses: actions/upload-artifact@v7
+        with:
+          name: susfs-guard-ko-${{ matrix.kmi }}
+          path: /github/workspace/out/${{ matrix.kmi }}_susfs_guard_lkm.ko
+          if-no-files-found: error
+
+  package:
+    needs: [meta, guard]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v7
+        with: { pattern: susfs-guard-ko-*, path: ko, merge-multiple: true }
+      - name: Package SusFS Guard Autoload module
+        run: |
+          ls -1 ko
+          tools/backend-refresh/package_susfs_module.sh \
+            ko \
+            "${{ needs.meta.outputs.version }}" \
+            "${{ needs.meta.outputs.versioncode }}" \
+            out/susfs-guard-autoload.zip
+      - name: Upload module artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: susfs-guard-module
+          path: out/susfs-guard-autoload.zip
+          if-no-files-found: error
