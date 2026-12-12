@@ -353,7 +353,7 @@ jobs:
           cp "$(find ../../dl/ksun-ksud-riscv64-linux-android -type f -name ksud | head -1)" app/src/main/jniLibs/riscv64/libksud.so
       - name: Build APK
         working-directory: src/manager
-        run: ./gradlew clean assembleRelease
+        run: bash "$GITHUB_WORKSPACE/tools/backend-refresh/gradlew_retry.sh" clean assembleRelease
       - name: Re-sign v2-only (kernel manager requirement) + rename
         working-directory: src/manager
         run: |

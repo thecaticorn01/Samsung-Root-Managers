@@ -286,7 +286,7 @@ jobs:
           } >> gradle.properties
       - name: Build APK (release identity)
         working-directory: src/manager
-        run: ./gradlew assembleRelease -Pcommit=${{ needs.meta.outputs.upstream_sha }}
+        run: bash "$GITHUB_WORKSPACE/tools/backend-refresh/gradlew_retry.sh" assembleRelease -Pcommit=${{ needs.meta.outputs.upstream_sha }}
       - name: Download ksud (all 4 targets)
         uses: actions/download-artifact@v7
         with: { pattern: baka-ksud-*, path: dl }

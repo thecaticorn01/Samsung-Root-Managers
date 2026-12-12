@@ -176,7 +176,7 @@ jobs:
         with: { cache-disabled: true }
       - name: Build the Sui payload
         working-directory: src/userspace/sui
-        run: ./gradlew zipRelease --console=plain
+        run: bash "$GITHUB_WORKSPACE/tools/backend-refresh/gradlew_retry.sh" zipRelease --console=plain
       - name: Upload Sui payload
         uses: actions/upload-artifact@v7
         with:
@@ -341,7 +341,7 @@ jobs:
           } >> gradle.properties
       - name: Build APK
         working-directory: src/manager
-        run: ./gradlew clean assembleRelease
+        run: bash "$GITHUB_WORKSPACE/tools/backend-refresh/gradlew_retry.sh" clean assembleRelease
       - name: Download ksud (3 targets)
         uses: actions/download-artifact@v7
         with: { pattern: fina-ksud-*, path: dl }
