@@ -381,3 +381,37 @@ jobs:
           name: ksun-manager-apk
           path: src/manager/app/build/outputs/apk/release/KernelSU-Next-Samsung_*.apk
           if-no-files-found: error
+      # --- me.weishu.kernelsu AOSP-testkey variant (opt-in; OneSU-loaded module
+      # only crowns a manager named me.weishu.kernelsu signed with the AOSP
+      # testkey). Runs AFTER the normal upload because `clean` below wipes the
+      # build output dir that holds the normal APK. ksud jniLibs staged earlier
+      # survive `clean` (they live under src/main). ---
+      - name: Build me.weishu.kernelsu variant (override applicationId)
+        working-directory: src/manager
+        run: |
+          printf '\nandroid { defaultConfig { applicationId = "me.weishu.kernelsu" } }\n' >> app/build.gradle.kts
+          bash "$GITHUB_WORKSPACE/tools/backend-refresh/gradlew_retry.sh" clean assembleRelease
+      - name: Re-sign variant v2-only (AOSP testkey) + rename + verify
+        working-directory: src/manager
+        run: |
+          set -e
+          APK=$(find app/build/outputs/apk/release -name "*.apk" | head -1)
+          BT=$(ls -d "$ANDROID_SDK_ROOT"/build-tools/*/ | sort -V | tail -1)
+          cp "$GITHUB_WORKSPACE/keystores/aosp-testkey.jks" aosp.jks
+          zip -d "$APK" 'META-INF/*.SF' 'META-INF/*.RSA' 'META-INF/*.DSA' 'META-INF/*.EC' 'META-INF/MANIFEST.MF' >/dev/null 2>&1 || true
+          "${BT}apksigner" sign \
+            --ks aosp.jks --ks-pass pass:aosptest --key-pass pass:aosptest --ks-key-alias aosptest \
+            --v1-signing-enabled false --v2-signing-enabled true \
+            --v3-signing-enabled false --v4-signing-enabled false "$APK"
+          if unzip -l "$APK" | grep -q 'META-INF/MANIFEST.MF'; then echo "::error::v1 MANIFEST.MF still present"; exit 1; fi
+          VER="${{ needs.meta.outputs.driver_version }}"
+          OUT="KernelSU-Next-Samsung_${VER}-${{ needs.meta.outputs.upstream_short }}_weishu.apk"
+          cp "$APK" "app/build/outputs/apk/release/$OUT"
+          python3 "$GITHUB_WORKSPACE/tools/backend-refresh/verify_weishu_variant.py" "app/build/outputs/apk/release/$OUT"
+          echo "built $OUT"
+      - name: Upload me.weishu.kernelsu variant APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: ksun-manager-apk-weishu
+          path: src/manager/app/build/outputs/apk/release/KernelSU-Next-Samsung_*_weishu.apk
+          if-no-files-found: error

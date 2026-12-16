@@ -14,8 +14,13 @@ set -euo pipefail
 PREFIX="$1"; DL="$2"; OUT="$3"
 mkdir -p "$OUT"
 
-# 1) Manager APK(s)
-find "$DL/${PREFIX}-manager-apk" -name '*.apk' -exec cp -f {} "$OUT/" \; 2>/dev/null || true
+# 1) Manager APK(s): the normal release-signed manager, plus (when present) the
+#    opt-in me.weishu.kernelsu AOSP-testkey variant (basename carries _weishu, so
+#    it never collides with the normal APK).
+for d in "$DL/${PREFIX}-manager-apk" "$DL/${PREFIX}-manager-apk-weishu"; do
+  [ -d "$d" ] || continue
+  find "$d" -name '*.apk' -exec cp -f {} "$OUT/" \; 2>/dev/null || true
+done
 
 # 2) ksud binaries, one per target triple -> ksud-<triple>
 for d in "$DL/${PREFIX}-ksud-"*; do
