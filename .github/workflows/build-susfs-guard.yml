@@ -34,7 +34,10 @@ env:
   SUSFS_PATCH: patches/kernelsu-next-samsung.patch
   # Pinned known-good guard source. Bump deliberately; the guard is a stable,
   # manager-independent component and should not track dev HEAD blindly.
-  SUSFS_SOURCE_SHA: 24333d04015b1ff00cfca94da4d2273d35cb6490
+  # Must stay in sync with the base that patches/kernelsu-next-samsung.patch
+  # applies onto (targets.json kernelsu-next.patch_base), or prepare_source
+  # rejects the patch here even while the manager build succeeds.
+  SUSFS_SOURCE_SHA: 27f6c02a92446178d48e685abb76899e4be0562d
 
 jobs:
   meta:
