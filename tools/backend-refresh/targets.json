@@ -8,7 +8,7 @@
       "upstream_branch": "dev",
       "mirror_branch": "upstream-kernelsu-next",
       "patch": "patches/kernelsu-next-samsung.patch",
-      "patch_base": "32e25d58fc1a187e1abe7278904c31571235fc83",
+      "patch_base": "27f6c02a92446178d48e685abb76899e4be0562d",
       "keystore": "keystores/kernelsu-next.jks",
       "keystore_password": "samsung-ksunext",
       "key_alias": "ksunext",
