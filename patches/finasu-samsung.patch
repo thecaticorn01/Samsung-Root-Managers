@@ -1,5 +1,5 @@
 diff --git a/kernel/Kbuild b/kernel/Kbuild
-index 32efc08..c4407ca 100644
+index e98bfebf..a349b3f7 100644
 --- a/kernel/Kbuild
 +++ b/kernel/Kbuild
 @@ -1,5 +1,9 @@
@@ -12,7 +12,7 @@ index 32efc08..c4407ca 100644
  ifeq ($(CONFIG_KSU),y)
  ifneq ($(CONFIG_KALLSYMS_ALL),y)
  $(error Built-in KernelSU requires CONFIG_KALLSYMS_ALL=y for runtime data symbols such as sys_call_table)
-@@ -90,6 +94,18 @@ endif
+@@ -91,6 +95,18 @@ endif
  ifeq ($(CONFIG_KSU_X86_PATCH_SYSCALL_DISPATCHER),y)
  ccflags-y += -DCONFIG_KSU_X86_PATCH_SYSCALL_DISPATCHER=1
  endif
@@ -31,7 +31,7 @@ index 32efc08..c4407ca 100644
  endif
  
  ccflags-y += -I$(srctree)/security/selinux -I$(srctree)/security/selinux/include
-@@ -109,7 +125,7 @@ KSU_KERNEL_DIR := $(src)
+@@ -110,7 +126,7 @@ KSU_KERNEL_DIR := $(src)
  endif
  endif
  
@@ -41,7 +41,7 @@ index 32efc08..c4407ca 100644
  ifeq ($(CONFIG_KSU_SUSFS),y)
  # SUSFS v2.4.0 makes the driver register the types and allow rules it injects.
 diff --git a/kernel/Kconfig b/kernel/Kconfig
-index 6b834f6..82edc1d 100644
+index 6b834f60..82edc1d8 100644
 --- a/kernel/Kconfig
 +++ b/kernel/Kconfig
 @@ -77,6 +77,34 @@ config KSU_X86_PATCH_SYSCALL_DISPATCHER
@@ -81,7 +81,7 @@ index 6b834f6..82edc1d 100644
  	bool "KernelSU addon - SUSFS"
 diff --git a/kernel/compat/samsung_defex.c b/kernel/compat/samsung_defex.c
 new file mode 100644
-index 0000000..2965108
+index 00000000..2965108b
 --- /dev/null
 +++ b/kernel/compat/samsung_defex.c
 @@ -0,0 +1,109 @@
@@ -196,7 +196,7 @@ index 0000000..2965108
 +}
 diff --git a/kernel/compat/samsung_defex.h b/kernel/compat/samsung_defex.h
 new file mode 100644
-index 0000000..f635af6
+index 00000000..f635af65
 --- /dev/null
 +++ b/kernel/compat/samsung_defex.h
 @@ -0,0 +1,8 @@
@@ -210,7 +210,7 @@ index 0000000..f635af6
 +#endif
 diff --git a/kernel/compat/samsung_kdp.c b/kernel/compat/samsung_kdp.c
 new file mode 100644
-index 0000000..f76a213
+index 00000000..f76a2130
 --- /dev/null
 +++ b/kernel/compat/samsung_kdp.c
 @@ -0,0 +1,205 @@
@@ -421,7 +421,7 @@ index 0000000..f76a213
 +}
 diff --git a/kernel/compat/samsung_rkp.c b/kernel/compat/samsung_rkp.c
 new file mode 100644
-index 0000000..fb59db3
+index 00000000..fb59db3e
 --- /dev/null
 +++ b/kernel/compat/samsung_rkp.c
 @@ -0,0 +1,250 @@
@@ -677,7 +677,7 @@ index 0000000..fb59db3
 +}
 diff --git a/kernel/compat/samsung_rkp.h b/kernel/compat/samsung_rkp.h
 new file mode 100644
-index 0000000..0f3b562
+index 00000000..0f3b562b
 --- /dev/null
 +++ b/kernel/compat/samsung_rkp.h
 @@ -0,0 +1,7 @@
@@ -689,7 +689,7 @@ index 0000000..0f3b562
 +
 +#endif
 diff --git a/kernel/core/init.c b/kernel/core/init.c
-index e20383c..2113d35 100644
+index e20383c0..2113d35e 100644
 --- a/kernel/core/init.c
 +++ b/kernel/core/init.c
 @@ -30,6 +30,8 @@
@@ -756,7 +756,7 @@ index e20383c..2113d35 100644
  
  #if NEED_OWN_STACKPROTECTOR
 diff --git a/kernel/feature/selinux_hide.c b/kernel/feature/selinux_hide.c
-index c504ad6..646bf25 100644
+index c504ad6a..646bf254 100644
 --- a/kernel/feature/selinux_hide.c
 +++ b/kernel/feature/selinux_hide.c
 @@ -23,6 +23,9 @@
@@ -1104,7 +1104,7 @@ index c504ad6..646bf25 100644
          status_hook_installed = true;
      }
 diff --git a/kernel/hook/arm64/patch_memory.c b/kernel/hook/arm64/patch_memory.c
-index 185557c..7509bb5 100644
+index 185557c4..7509bb51 100644
 --- a/kernel/hook/arm64/patch_memory.c
 +++ b/kernel/hook/arm64/patch_memory.c
 @@ -175,6 +175,12 @@ static int ksu_patch_text_cb(void *arg)
@@ -1129,7 +1129,7 @@ index 185557c..7509bb5 100644
  
  /*
 diff --git a/kernel/hook/syscall_hook_manager.c b/kernel/hook/syscall_hook_manager.c
-index 3ae74a2..7c94a04 100644
+index 55622492..0faca2fa 100644
 --- a/kernel/hook/syscall_hook_manager.c
 +++ b/kernel/hook/syscall_hook_manager.c
 @@ -20,6 +20,7 @@
@@ -1137,10 +1137,10 @@ index 3ae74a2..7c94a04 100644
  #include "hook/syscall_hook.h"
  #include "hook/syscall_event_bridge.h"
 +#include "compat/samsung_rkp.h"
- #ifdef __aarch64__
- #endif
  #if defined(__riscv)
-@@ -147,6 +148,8 @@ static void ksu_sys_enter_handler(void *data, struct pt_regs *regs, long id)
+ #include "hook/riscv64/syscall_regs.h"
+ #endif
+@@ -255,6 +256,8 @@ static int __init ksu_register_sys_enter(void)
  }
  #endif
  
@@ -1149,7 +1149,7 @@ index 3ae74a2..7c94a04 100644
  int __init ksu_syscall_hook_manager_init(void)
  {
      int ret = 0;
-@@ -154,8 +157,17 @@ int __init ksu_syscall_hook_manager_init(void)
+@@ -262,8 +265,17 @@ int __init ksu_syscall_hook_manager_init(void)
      pr_info("hook_manager: ksu_hook_manager_init called\n");
  
      if (!ksu_syscall_table || ksu_dispatcher_nr < 0) {
@@ -1168,11 +1168,13 @@ index 3ae74a2..7c94a04 100644
 +        return 0;
      }
  
- #ifdef CONFIG_KRETPROBES
-@@ -206,6 +218,14 @@ int __init ksu_syscall_hook_manager_init(void)
+     // Register syscall hooks via dispatcher
+@@ -299,6 +311,17 @@ int __init ksu_syscall_hook_manager_init(void)
  void __exit ksu_syscall_hook_manager_exit(void)
  {
      pr_info("hook_manager: ksu_hook_manager_exit called\n");
++    // Samsung RKP fallback path never set up the dispatcher/tracepoint, so
++    // tear down only the kprobe-based hooks and return.
 +    if (samsung_rkp_initialized) {
 +        ksu_samsung_rkp_exit();
 +        ksu_sucompat_exit();
@@ -1181,34 +1183,35 @@ index 3ae74a2..7c94a04 100644
 +        samsung_rkp_initialized = false;
 +        return;
 +    }
- #ifdef CONFIG_HAVE_SYSCALL_TRACEPOINTS
-     unregister_trace_sys_enter(ksu_sys_enter_handler, NULL);
-     tracepoint_synchronize_unregister();
++
+ #if defined(CONFIG_HAVE_SYSCALL_TRACEPOINTS) && defined(CONFIG_TRACEPOINTS)
+     if (sys_enter_registered) {
+         remove_tp_probes();
 diff --git a/kernel/hook/tp_marker.c b/kernel/hook/tp_marker.c
-index 61935e3..42e7143 100644
+index 96eb6bc5..97628236 100644
 --- a/kernel/hook/tp_marker.c
 +++ b/kernel/hook/tp_marker.c
-@@ -7,6 +7,8 @@
- #include <linux/sched/task.h>
+@@ -6,6 +6,8 @@
+ #include <linux/sched/signal.h>
  
  #include "policy/allowlist.h"
 +#include "ksu_samsung_kdp.h"
 +#include "klog.h" // IWYU pragma: keep
  #include "selinux/selinux.h"
  
- // Tracepoint registration count management
-@@ -95,7 +97,7 @@ void ksu_mark_running_process_locked(void)
-         } else {
-             ksu_clear_task_tracepoint_flag(t);
-         }
+ static DEFINE_SPINLOCK(tracepoint_reg_lock);
+@@ -115,7 +117,7 @@ void ksu_mark_running_process(void)
+         // before boot completed, we shall mark init for marking zygote
+         bool is_init = t->pid == 1;
+         ksu_mark_task(t, ksu_root_process || is_zygote_process || is_shell || is_init || ksu_is_allow_uid(uid));
 -        put_cred(cred);
-+		ksu_put_cred(cred);
++        ksu_put_cred(cred);
      }
      read_unlock(&tasklist_lock);
- }
+     ksu_tp_marker_unlock(&flags);
 diff --git a/kernel/include/ksu_samsung_kdp.h b/kernel/include/ksu_samsung_kdp.h
 new file mode 100644
-index 0000000..7cfb539
+index 00000000..7cfb5399
 --- /dev/null
 +++ b/kernel/include/ksu_samsung_kdp.h
 @@ -0,0 +1,24 @@
@@ -1237,7 +1240,7 @@ index 0000000..7cfb539
 +
 +#endif
 diff --git a/kernel/policy/app_profile.c b/kernel/policy/app_profile.c
-index 10d0326..ad11c76 100644
+index ae8b84d8..e3cd8494 100644
 --- a/kernel/policy/app_profile.c
 +++ b/kernel/policy/app_profile.c
 @@ -18,6 +18,8 @@
@@ -1263,7 +1266,7 @@ index 10d0326..ad11c76 100644
  
      disable_seccomp();
  
-@@ -233,8 +240,9 @@ void escape_to_root_for_init(void)
+@@ -235,8 +242,9 @@ void escape_to_root_for_init(void)
          return;
      }
  

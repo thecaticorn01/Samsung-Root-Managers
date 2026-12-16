@@ -44,7 +44,7 @@
       "upstream_branch": "master",
       "mirror_branch": "upstream-finasu",
       "patch": "patches/finasu-samsung.patch",
-      "patch_base": "0383600a527a0b37c07d64de2bc0419172d5b576",
+      "patch_base": "2021267c6a532ebe46354cfeb6211baf15919d13",
       "keystore": "keystores/finasu.jks",
       "keystore_password": "samsung-finasu",
       "key_alias": "finasu",
