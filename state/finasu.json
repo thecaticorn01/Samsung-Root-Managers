@@ -11,10 +11,11 @@
   "manager_version_code": "33434",
   "cert_size_hex": "0x351",
   "cert_hash": "53c400fdf48bb93a115ed273195e5f2b06b4770960f5c2037706b5d80a34d3a1",
-  "release_updated_utc": "2026-12-16 16:42 UTC",
-  "last_run_utc": "2026-12-17 11:13 UTC",
+  "release_updated_utc": "2026-12-17 13:37 UTC",
+  "last_run_utc": "2026-12-17 13:37 UTC",
   "assets": [
     "FinaSU-Samsung_33434-2021267c_universal.apk",
+    "FinaSU-Samsung_33434-2021267c_universal_weishu.apk",
     "SHA256SUMS",
     "android12-5.10_kernelsu.ko",
     "android12-5.10_nomount.ko",
