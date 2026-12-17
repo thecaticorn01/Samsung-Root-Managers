@@ -59,12 +59,42 @@ def md(s: Path) -> str:
         for a in assets:
             lines.append(f"- `{a}`")
         lines.append("")
+    lines.append("### Which manager APK to install")
+    lines.append("")
+    lines.append(
+        "Two manager APKs are attached for each build:"
+    )
+    lines.append("")
+    lines.append(
+        "- **Normally-signed** (e.g. `*_universal.apk`, no `_weishu` suffix) — "
+        "the standard build, signed with this manager's own certificate. Install "
+        "this if your kernel-side KernelSU/driver is this manager's own module."
+    )
+    lines.append(
+        "- **`me.weishu.kernelsu` variant** (`*_weishu.apk`) — the same app rebuilt "
+        "with application ID `me.weishu.kernelsu` and signed with the public AOSP "
+        "test key (cert sha256 `a40da80a…`). Install **this one instead** if you "
+        "gain root through a loader that stages OneSU's kernel module (e.g. "
+        "**1Root**): that module only grants (\"crowns\") a manager whose package "
+        "is `me.weishu.kernelsu` **and** whose signature is the AOSP test key, so "
+        "the normally-signed build shows up as *Not installed* under it."
+    )
+    lines.append("")
+    lines.append(
+        "> Only one app with the package `me.weishu.kernelsu` can exist on a device "
+        "at a time. The `_weishu` builds of the different managers — and OneSU's own "
+        "manager — are therefore mutually exclusive; pick one manager per device. "
+        "The AOSP test key is public, so a `_weishu` APK is **not** uniquely yours; "
+        "anyone can produce an identically-signed build."
+    )
+    lines.append("")
     lines.append("### Install (Galaxy S26 Ultra)")
     lines.append("")
     lines.append(
-        "1. Download the `arm64-v8a` manager APK below and install it "
-        "(uninstall any prior copy of this manager first — the signing key "
-        "differs from upstream, so Android will reject an in-place update)."
+        "1. Download the `arm64-v8a` manager APK below — the `_weishu` one for the "
+        "OneSU/1Root path, otherwise the normally-signed one (see above) — and "
+        "install it (uninstall any prior copy of this manager first — the signing "
+        "key differs from upstream, so Android will reject an in-place update)."
     )
     lines.append(
         "2. Load the matching `android16-6.12_kernelsu.ko` late (e.g. DirtyFrag), "
