@@ -39,7 +39,7 @@ env:
   KEYSTORE: keystores/bakasu.jks
   STOREPASS: samsung-bakasu
   KEY_ALIAS: bakasu
-  KSUCLI: manager/app/src/main/java/org/bakasu/bakasu/data/shell/KsuCli.kt
+  KSUCLI: manager/common/src/main/java/org/bakasu/bakasu/data/shell/KsuCli.kt
 
 jobs:
   meta:
@@ -284,6 +284,16 @@ jobs:
             echo "KEY_PASSWORD=$STOREPASS"
             echo "KEYSTORE_FILE=key.jks"
           } >> gradle.properties
+      - name: Bridge upstream module rename (app -> mobile) for repack
+        working-directory: src/manager
+        run: |
+          # Upstream renamed the phone module `app` -> `mobile`, but its own
+          # repack_apk_multi.py still globs manager/app/build/outputs/apk/.
+          # Symlink so the script finds the release APK. A symlink (not a copy)
+          # auto-tracks the `clean assembleRelease` the _weishu variant runs,
+          # so each repack picks up exactly the APK just built.
+          if [ -d mobile ] && [ ! -e app ]; then ln -s mobile app; fi
+          ls -ld app mobile
       - name: Build APK (release identity)
         working-directory: src/manager
         run: bash "$GITHUB_WORKSPACE/tools/backend-refresh/gradlew_retry.sh" assembleRelease -Pcommit=${{ needs.meta.outputs.upstream_sha }}
