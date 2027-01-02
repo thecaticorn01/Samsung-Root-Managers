@@ -1,0 +1,4 @@
+# Payload identity, independent of the FinaSU revision that builds it.
+version=13.5.4.3
+version_code=130504
+upstream_commit=e79cb0c20832d881f16c24337cf77f8fc953758a

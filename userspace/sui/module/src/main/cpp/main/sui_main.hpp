@@ -1,0 +1,454 @@
+/*
+ * This file is part of Sui.
+ *
+ * Sui is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * Sui is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with Sui.  If not, see <https://www.gnu.org/licenses/>.
+ *
+ * Copyright (c) 2021-2026 Sui Contributors
+ */
+
+#include <cstdlib>
+#include <cstring>
+#include <csignal>
+#include <android/api-level.h>
+#include <grp.h>
+#include <logging.h>
+#include <unistd.h>
+#include <sched.h>
+#include <app_process.h>
+#include <misc.h>
+#include <sys/stat.h>
+#include <sys/prctl.h>
+#include <sys/wait.h>
+#include <fcntl.h>
+#include <selinux.h>
+#include <string>
+#include <vector>
+#include <dirent.h>
+#include <ksu.h>
+#include <config.h>
+#include <settings_file.h>
+
+static constexpr const char* KSU_NO_ESCAPE_MARKER = SUI_DATA_DIR "/ksu_no_escape";
+static constexpr const char* SHELL_BASE_DIR = "/data/local/tmp";
+static constexpr const char* SHELL_DIR_PREFIX = "sui_shell_";
+static constexpr const char* SHELL_DATA_FILE_CONTEXT = "u:object_r:shell_data_file:s0";
+
+static bool set_shell_runtime_context(const char* path) {
+    char* context = nullptr;
+    if (getfilecon_raw(path, &context) >= 0) {
+        bool matched = strcmp(context, SHELL_DATA_FILE_CONTEXT) == 0;
+        freecon(context);
+        if (matched) {
+            return true;
+        }
+    }
+
+    if (setfilecon_raw(path, SHELL_DATA_FILE_CONTEXT) != 0) {
+        PLOGE("setfilecon %s -> %s", path, SHELL_DATA_FILE_CONTEXT);
+        return false;
+    }
+
+    context = nullptr;
+    if (getfilecon_raw(path, &context) < 0) {
+        PLOGE("getfilecon %s", path);
+        return false;
+    }
+    bool matched = strcmp(context, SHELL_DATA_FILE_CONTEXT) == 0;
+    if (!matched) {
+        LOGE("unexpected SELinux context for %s: %s", path, context);
+    }
+    freecon(context);
+    return matched;
+}
+
+static bool prepare_shell_runtime_file(const char* source, const char* target, mode_t mode) {
+    if (copyfile(source, target) != 0) {
+        PLOGE("copy %s -> %s", source, target);
+        return false;
+    }
+    if (!set_shell_runtime_context(target)) {
+        return false;
+    }
+    if (chmod(target, mode) != 0) {
+        PLOGE("chmod %s", target);
+        return false;
+    }
+    if (chown(target, 2000, 2000) != 0) {
+        PLOGE("chown %s", target);
+        return false;
+    }
+    return true;
+}
+
+static void log_context(const char* stage) {
+    char* con = nullptr;
+    if (getcon(&con) == 0 && con != nullptr) {
+        LOGI("%s: uid=%d gid=%d context=%s", stage, getuid(), getgid(), con);
+    } else {
+        PLOGE("getcon(%s)", stage);
+    }
+    freecon(con);
+}
+
+static int set_shell_supplementary_groups() {
+    gid_t groups[14];
+    size_t count = 0;
+    const int api = android_get_device_api_level();
+
+    // Android 6 / API 23 baseline from AOSP adbd.
+    // https://android.googlesource.com/platform/system/core/+/android-6.0.1_r11/adb/adb_main.cpp#268
+    groups[count++] = 1011;  // adb
+    groups[count++] = 1007;  // log
+    groups[count++] = 1004;  // input
+    groups[count++] = 3003;  // inet
+    groups[count++] = 3002;  // net_bt
+    groups[count++] = 3001;  // net_bt_admin
+    groups[count++] = 1028;  // sdcard_r
+    groups[count++] = 1015;  // sdcard_rw
+    groups[count++] = 3006;  // net_bw_stats
+
+    if (api >= 24) {
+        groups[count++] = 3009;  // readproc
+    }
+    if (api >= 27) {
+        groups[count++] = 3011;  // uhid
+    }
+    if (api >= 30) {
+        groups[count++] = 1078;  // ext_data_rw
+        groups[count++] = 1079;  // ext_obb_rw
+    }
+    if (api >= 32) {
+        groups[count++] = 3012;  // readtracefs
+    }
+
+    LOGI("shell supplementary groups: api=%d count=%zu", api, count);
+    return setgroups(count, groups);
+}
+
+static bool ksu_no_escape_requested() {
+    int fd = open(SUI_SETTINGS_CONF, O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+    if (fd >= 0) {
+        char buf[256];
+        ssize_t n = read(fd, buf, sizeof(buf));
+        close(fd);
+        SuiSettingsFile settings;
+        return n > 0 && n < static_cast<ssize_t>(sizeof(buf)) &&
+               ParseSuiSettings(std::string(buf, static_cast<size_t>(n)), settings) &&
+               settings.ksu_no_escape;
+    }
+    return access(KSU_NO_ESCAPE_MARKER, F_OK) == 0;
+}
+
+static KsuNoEscapeResult probe_ksu_no_escape() {
+    pid_t pid = fork();
+    if (pid < 0)
+        return KsuNoEscapeResult::Failed;
+    if (pid == 0) {
+        KsuNoEscapeResult result = ksu_disable_escape_to_root();
+        _exit(result == KsuNoEscapeResult::Enabled       ? 0
+              : result == KsuNoEscapeResult::Unsupported ? 2
+                                                         : 1);
+    }
+    int status = 0;
+    while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {
+    }
+    if (WIFEXITED(status)) {
+        if (WEXITSTATUS(status) == 0)
+            return KsuNoEscapeResult::Enabled;
+        if (WEXITSTATUS(status) == 2)
+            return KsuNoEscapeResult::Unsupported;
+    }
+    return KsuNoEscapeResult::Failed;
+}
+
+static std::string generate_shell_dir_name() {
+    // Shell config directory is not suitable for system_server OAT ownership.
+    unsigned char random_bytes[8]{0};
+    int fd = open("/dev/urandom", O_RDONLY | O_CLOEXEC);
+    if (fd >= 0) {
+        if (read_full(fd, random_bytes, sizeof(random_bytes)) != 0) {
+            memset(random_bytes, 0, sizeof(random_bytes));
+        }
+        close(fd);
+    }
+    char suffix[17]{0};
+    static constexpr const char* hex = "0123456789abcdef";
+    for (size_t i = 0; i < sizeof(random_bytes); ++i) {
+        suffix[i * 2] = hex[(random_bytes[i] >> 4) & 0x0f];
+        suffix[i * 2 + 1] = hex[random_bytes[i] & 0x0f];
+    }
+    return std::string(SHELL_DIR_PREFIX) + suffix;
+}
+
+static std::string generate_unique_shell_dir_name() {
+    for (int i = 0; i < 8; ++i) {
+        std::string name = generate_shell_dir_name();
+        std::string path = std::string(SHELL_BASE_DIR) + "/" + name;
+        if (access(path.c_str(), F_OK) != 0) {
+            return name;
+        }
+    }
+    char fallback[64]{0};
+    snprintf(fallback, sizeof(fallback), "%s%ld", SHELL_DIR_PREFIX, static_cast<long>(getpid()));
+    return std::string(fallback);
+}
+
+static void cleanup_shell_dir(const std::string& path) {
+    DIR* dir = opendir(path.c_str());
+    if (dir != nullptr) {
+        struct dirent* entry = nullptr;
+        while ((entry = readdir(dir)) != nullptr) {
+            if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0) {
+                continue;
+            }
+            std::string file = path + "/" + entry->d_name;
+            if (entry->d_type == DT_DIR) {
+                LOGW("skip nested directory during shell dir cleanup: %s", file.c_str());
+                continue;
+            }
+            if (unlink(file.c_str()) != 0) {
+                LOGW("remove shell dir file failed: %s (%d: %s)", file.c_str(), errno,
+                     strerror(errno));
+            }
+        }
+        closedir(dir);
+    }
+    if (rmdir(path.c_str()) != 0) {
+        LOGW("remove shell dir failed: %s (%d: %s)", path.c_str(), errno, strerror(errno));
+    } else {
+        LOGI("removed stale shell dir: %s", path.c_str());
+    }
+}
+
+static void cleanup_stale_shell_dirs() {
+    DIR* dir = opendir(SHELL_BASE_DIR);
+    if (dir == nullptr) {
+        return;
+    }
+    std::vector<std::string> stale;
+    struct dirent* entry = nullptr;
+    while ((entry = readdir(dir)) != nullptr) {
+        const char* name = entry->d_name;
+        if (strncmp(name, "sui_shell", 9) != 0 || (name[9] != '\0' && name[9] != '_')) {
+            continue;
+        }
+        std::string path = std::string(SHELL_BASE_DIR) + "/" + name;
+        struct stat st{};
+        if (lstat(path.c_str(), &st) != 0 || !S_ISDIR(st.st_mode) || st.st_uid != 2000) {
+            continue;
+        }
+        stale.push_back(std::move(path));
+    }
+    closedir(dir);
+    for (const auto& path : stale) {
+        cleanup_shell_dir(path);
+    }
+}
+
+static std::string resolve_shell_dir_path() {
+    cleanup_stale_shell_dirs();
+    return std::string(SHELL_BASE_DIR) + "/" + generate_unique_shell_dir_name();
+}
+
+static bool build_module_path(char* buffer, size_t buffer_size, const char* root_path,
+                              const char* suffix) {
+    int written = snprintf(buffer, buffer_size, "%s%s", root_path, suffix);
+    if (written < 0 || static_cast<size_t>(written) >= buffer_size) {
+        errno = ENAMETOOLONG;
+        return false;
+    }
+    return true;
+}
+
+/*
+ * argv[1]: path of the module, such as /data/adb/modules/zygisk-sui
+ */
+static int sui_main(int argc, char** argv) {
+    if (argc < 2 || argv[1] == nullptr) {
+        LOGE("missing module directory");
+        return EXIT_FAILURE;
+    }
+    LOGI("Sui starter begin: %s", argv[1]);
+
+    // The supervisor needs to own the root server PID. Keep the historical
+    // daemonizing CLI behavior for manual invocations.
+    const char* foreground_env = getenv("SUI_FOREGROUND");
+    const bool foreground = (argc >= 3 && strcmp(argv[2], "--foreground") == 0) ||
+                            (foreground_env && strcmp(foreground_env, "1") == 0);
+    if (!foreground && daemon(false, false) != 0) {
+        PLOGE("daemon");
+        return EXIT_FAILURE;
+    }
+
+    {
+        int fd = open("/proc/self/oom_score_adj", O_WRONLY | O_CLOEXEC);
+        if (fd >= 0) {
+            const char value[] = "-1000";
+            if (write_full(fd, value, sizeof(value) - 1) != 0) {
+                LOGW("write /proc/self/oom_score_adj failed with %d: %s", errno, strerror(errno));
+            }
+            close(fd);
+        } else {
+            LOGW("open /proc/self/oom_score_adj failed with %d: %s", errno, strerror(errno));
+        }
+    }
+
+    if (!wait_for_zygote(foreground ? 90 : 0))
+        return EXIT_FAILURE;
+
+    if (access(SUI_DATA_DIR, F_OK) != 0) {
+        mkdir(SUI_DATA_DIR, 0700);
+    }
+    chmod(SUI_DATA_DIR, 0700);
+    chown(SUI_DATA_DIR, 0, 0);
+
+    auto root_path = argv[1];
+
+    char dex_path[PATH_MAX]{0};
+    if (!build_module_path(dex_path, sizeof(dex_path), root_path, "/sui.dex")) {
+        PLOGE("build_module_path %s/sui.dex", root_path);
+        return EXIT_FAILURE;
+    }
+
+    // Resolve the shell workdir before forking so root/shell servers share the same
+    // directory from the first startup tick.
+    std::string shell_dir_path = resolve_shell_dir_path();
+
+    const pid_t parent_pid = getpid();
+    pid_t pid = fork();
+    if (pid < 0) {
+        PLOGE("fork");
+        return EXIT_FAILURE;
+    }
+
+    if (pid == 0) {
+        // Child process -> Shell Server
+        // Detect parent exit during setup, including reparenting to a subreaper.
+        if (prctl(PR_SET_PDEATHSIG, SIGKILL) != 0 || getppid() != parent_pid)
+            exit(EXIT_FAILURE);
+        if (!init_selinux()) {
+            LOGE("init_selinux failed");
+            exit(EXIT_FAILURE);
+        }
+        log_context("initial");
+
+        if (ksu_no_escape_requested()) {
+            LOGI("KernelSU no-escape protection requested for shell server");
+            KsuNoEscapeResult result = ksu_disable_escape_to_root();
+            if (result == KsuNoEscapeResult::Enabled) {
+                LOGI("KernelSU no-escape protection enabled for shell server");
+            } else if (result == KsuNoEscapeResult::Unsupported) {
+                LOGW("KernelSU no-escape is unsupported");
+            } else {
+                LOGW("KernelSU no-escape setup failed with %d: %s; continuing without protection",
+                     errno, strerror(errno));
+            }
+        }
+
+        // uid 2000 cannot read /data/adb/modules/zygisk-sui/sui.dex or .so libraries
+        const char* shell_dir = shell_dir_path.c_str();
+        if (ensure_dir(shell_dir, 0755) != 0) {
+            PLOGE("ensure shell runtime directory %s", shell_dir);
+            exit(EXIT_FAILURE);
+        }
+        if (!set_shell_runtime_context(shell_dir)) {
+            exit(EXIT_FAILURE);
+        }
+        if (chmod(shell_dir, 0755) != 0) {
+            PLOGE("chmod %s", shell_dir);
+            exit(EXIT_FAILURE);
+        }
+        if (chown(shell_dir, 2000, 2000) != 0) {
+            PLOGE("chown %s", shell_dir);
+            exit(EXIT_FAILURE);
+        }
+
+        // FinaSU manages Sui from its own app and installs no SystemUI/Settings metadata;
+        // the shell server only needs the packages file for the injected management UI.
+        if (access(SUI_PACKAGES_FILE, F_OK) == 0) {
+            char shell_packages_path[PATH_MAX];
+            if (!build_module_path(shell_packages_path, sizeof(shell_packages_path), shell_dir,
+                                   "/packages") ||
+                !prepare_shell_runtime_file(SUI_PACKAGES_FILE, shell_packages_path, 0644)) {
+                exit(EXIT_FAILURE);
+            }
+        }
+
+        char shell_dex_path[PATH_MAX];
+        snprintf(shell_dex_path, PATH_MAX, "%s/sui.dex", shell_dir);
+        if (!prepare_shell_runtime_file(dex_path, shell_dex_path, 0644)) {
+            exit(EXIT_FAILURE);
+        }
+
+        char lib_path[PATH_MAX];
+        snprintf(lib_path, PATH_MAX, "%s/librish.so", root_path);
+        char shell_lib_path[PATH_MAX];
+        snprintf(shell_lib_path, PATH_MAX, "%s/librish.so", shell_dir);
+        if (!prepare_shell_runtime_file(lib_path, shell_lib_path, 0644)) {
+            exit(EXIT_FAILURE);
+        }
+
+        // Match adbd's supplementary groups before dropping root credentials.
+        if (set_shell_supplementary_groups() != 0) {
+            PLOGE("setgroups shell");
+            exit(EXIT_FAILURE);
+        }
+
+        // Set GID to shell (2000)
+        if (setresgid(2000, 2000, 2000) != 0) {
+            PLOGE("setresgid 2000");
+            exit(EXIT_FAILURE);
+        }
+        log_context("after setresgid");
+
+        // Set UID to shell (2000)
+        if (setresuid(2000, 2000, 2000) != 0) {
+            PLOGE("setresuid 2000");
+            exit(EXIT_FAILURE);
+        }
+        log_context("after setresuid");
+
+        // Switch domains after dropping UID/GID while the current KSU domain can still perform
+        // the credential changes above.
+        LOGI("shell credentials ready; switching to shell domain and arming parent death signal");
+        if (setcon("u:r:shell:s0") != 0) {
+            PLOGE("setcon u:r:shell:s0");
+            exit(EXIT_FAILURE);
+        }
+
+        // setresgid/setresuid clear PDEATHSIG when credentials change, so arm it only after all
+        // credential and SELinux transitions are complete.
+        if (prctl(PR_SET_PDEATHSIG, SIGKILL) != 0) {
+            PLOGE("prctl PR_SET_PDEATHSIG");
+            exit(EXIT_FAILURE);
+        }
+        if (getppid() != parent_pid) {
+            exit(EXIT_FAILURE);
+        }
+
+        app_process(shell_dex_path, shell_dir, "rikka.sui.server.Starter", "sui_shell", "--shell",
+                    nullptr, false);
+        exit(EXIT_FAILURE);
+    } else {
+        // Parent process -> Root Server
+        const bool ksu_no_escape_unsupported =
+            probe_ksu_no_escape() == KsuNoEscapeResult::Unsupported;
+        const std::string shell_dir_arg = "--shell-dir=" + shell_dir_path;
+        app_process(dex_path, root_path, "rikka.sui.server.Starter", "sui", shell_dir_arg.c_str(),
+                    ksu_no_escape_unsupported ? "--ksu-no-escape-unsupported" : nullptr);
+        exit(EXIT_FAILURE);
+    }
+
+    return EXIT_SUCCESS;
+}
